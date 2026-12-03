@@ -281,7 +281,7 @@ client.trade.create_order(
     sub_account_id="sub-xxx",
     stock_code="00700",
     direction=1,
-    order_type=1,
+    order_type=3,  # 限价单
     quantity="100",
     price="350.00",
     market_code="hk",
@@ -356,6 +356,8 @@ holdings = client.portfolio.get_holdings(
     currencies=["HKD", "USD"],
 )
 
+# 个人版注意：模拟持仓的摊薄成本字段（dilutedCost）恒为 0，只有平均成本字段可用；请以平均成本为准，不要用摊薄成本计算模拟成本。
+
 # 每日利息（恒生/老虎双柜台由中台聚合；日期 yyyy-MM-dd，缺省近 30 天，跨度上限 90 天）
 interest = client.portfolio.get_interest_daily(
     sub_account_id="sub-xxx",
@@ -363,6 +365,8 @@ interest = client.portfolio.get_interest_daily(
     to_date="2026-10-31",
     currency="USD",
 )
+
+# 个人版注意：每日利息接口个人版返回 40101 无权限，暂不可用。
 ```
 
 ### 4. 交易
@@ -373,13 +377,15 @@ order = client.trade.create_order(
     sub_account_id="sub-xxx",
     stock_code="00700",
     direction=1,       # 1 买 2 卖
-    order_type=1,     # 限价
+    order_type=3,     # 限价单；1 是竞价限价单，2 是竞价单，9 是市价单
     quantity="100",
     price="350.00",
     market_code="hk",
     currency="HKD",
 )
 print(order)
+
+# 个人版订单类型：个人版实际只支持限价单（order_type=3）与市价单（order_type=9），不支持竞价、增强、条件单、跟踪止损、预埋单与批量撤单。
 
 # 撤单
 client.trade.cancel_order(order_id="order-xxx", sub_account_id="sub-xxx")
@@ -405,6 +411,8 @@ orders = client.trade.list_orders(
     show_type=2,  # 仅查期权时传 2
 )
 
+# 个人版注意：订单列表须传当日日期范围（from_date/to_date），不传会报参数校验失败；另请注意，服务端查询可能漏单（当日已成交订单查不到），不要把「查不到」当成「订单不存在」，请以持仓变化核对。
+
 # 订单详情（含费用明细 feeDetail 与成交明细 transactionList）；期权时传 product_type=15
 detail = client.trade.get_order_detail(
     sub_account_id="sub-xxx",
@@ -414,6 +422,8 @@ detail = client.trade.get_order_detail(
 print(detail)
 print(detail["data"]["feeDetail"])
 print(detail["data"]["transactionList"])
+
+# 个人版注意：订单详情（OrderDetail）接口个人版返回 404，暂不可用；如需费用与成交明细，请以持仓与资金流水核对，或等待服务端开放。
 
 # 资金流水
 flows = client.trade.get_cash_flows(
@@ -433,6 +443,8 @@ bid_ask = client.trade.get_bid_ask_info(
     product_type=15, expiry="20260327", strike="125.00", right="CALL",  # 期权
     # apply_account_id="apply-xxx",
 )
+
+# 个人版注意：买卖信息（BidAskInfo）接口个人版返回 404，暂不可用。
 
 # 创建交易订阅（当前仅暴露 `orderUpdate`，`channel_type=1` 表示 HTTP Webhook）
 subscription = client.trade.create_subscription(
@@ -486,6 +498,8 @@ ticks = client.market.tick("hk00700", count=20, id=-1)
 # 买卖盘经纪商队列
 brokers = client.market.broker_list("hk00700")
 ```
+
+> **原始价格换算**：行情接口返回的原始价格不是可直接使用的价格，港股原始价需除以 1000、美股原始价需除以 10000 后才是实际价格。漏换算会差 3 至 4 个数量级，下单前请务必换算。
 
 ## 异常处理
 
