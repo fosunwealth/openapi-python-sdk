@@ -100,7 +100,7 @@ def demo_trade():
         sub_account_id=SUB_ACCOUNT_ID,
         stock_code="00700",
         direction=1,        # 1 买 / 2 卖
-        order_type=1,       # 1 限价
+        order_type=3,       # 3 限价单；1 是竞价限价单，2 是竞价单，9 是市价单
         quantity="100",
         price="350.00",
         market_code="hk",

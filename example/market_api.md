@@ -95,6 +95,8 @@ python market_example.py --api quote --market-code hk00700 --quote-fields price 
 }
 ```
 
+> **原始价格换算**：批量报价返回的原始价格不是可直接使用的价格。港股原始价需除以 1000、美股原始价需除以 10000 后才是实际价格。漏换算会差 3 至 4 个数量级，下单前请务必换算。
+
 ---
 
 ## 2. K 线 kline
