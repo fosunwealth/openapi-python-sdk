@@ -6,21 +6,28 @@ from typing import Optional, Dict, Any
 
 
 class SessionAPI:
-    """会话管理 API"""
+    """会话管理 API（HMAC 模式无会话，相关方法不可用）"""
 
     def __init__(self, client):
         self.client = client
 
+    def _require_ecdh(self):
+        if getattr(self.client, "auth_mode", "ecdh") != "ecdh":
+            raise ValueError("session APIs are not available in hmac auth mode")
+
     def create_session(self) -> Dict[str, Any]:
         """创建会话"""
+        self._require_ecdh()
         return self.client.auth_manager.create_session()
     
     def query_session(self) -> Dict[str, Any]:
         """查询当前会话"""
+        self._require_ecdh()
         return self.client.post("/v1/auth/SessionQuery", data={})
     
     def delete_session(self) -> Dict[str, Any]:
         """删除当前会话"""
+        self._require_ecdh()
         result = self.client.post("/v1/auth/SessionDelete", data={})
         self.client.auth_manager.session_id = None
         self.client.auth_manager.signing_key = None
@@ -38,6 +45,8 @@ class SessionAPI:
         Returns:
             Optional[Dict[str, Any]]: 会话信息字典，包含 sessionId, expiresAt 等
         """
+        if getattr(self.client, "auth_mode", "ecdh") != "ecdh":
+            return None
         if not self.client.auth_manager.session_id:
             return None
         
@@ -56,6 +65,8 @@ class SessionAPI:
         Returns:
             bool: 如果会话存在且未过期返回 True，否则返回 False
         """
+        if getattr(self.client, "auth_mode", "ecdh") != "ecdh":
+            return False
         if not self.client.auth_manager.session_id:
             return False
         

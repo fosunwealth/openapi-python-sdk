@@ -2,7 +2,7 @@ class PortfolioAPI:
     def __init__(self, client):
         self.client = client
 
-    def get_assets_summary(self, sub_account_id=None, client_id=None, currency=None, apply_account_id=None):
+    def get_assets_summary(self, sub_account_id=None, client_id=None, currency=None, apply_account_id=None, purchase_type=None):
         """查询账户资金汇总"""
         payload = {}
         if sub_account_id is not None:
@@ -13,6 +13,8 @@ class PortfolioAPI:
             payload["currency"] = str(currency)
         if apply_account_id is not None:
             payload["applyAccountId"] = str(apply_account_id)
+        if purchase_type is not None:
+            payload["purchaseType"] = str(purchase_type)
         return self.client.post("/v1/portfolio/CashSummary", data=payload)
 
     def get_holdings(self, sub_account_id=None, start=0, count=100, product_types=None, currencies=None, symbols=None, use_us_pre=False, use_us_post=False, use_us_night=False, client_id=None, apply_account_id=None, sub_account_class=None):

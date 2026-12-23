@@ -1,6 +1,6 @@
 # Fosun Wealth OpenAPI Python SDK
 
-复星财富 OpenAPI 的 Python 客户端封装，支持会话鉴权（ECDH）、请求签名与响应解密，提供账户、交易、组合、行情等接口。
+复星财富 OpenAPI 的 Python 客户端封装，支持会话鉴权（ECDH）与机构全委签名鉴权（HMAC），提供账户、交易、组合、理财、产品库与行情等接口。
 
 ## 环境要求
 
@@ -62,6 +62,15 @@ pip install -e ./openapi-python-sdk
 - `SDK_TYPE`: 可选；默认走 `/api` 前缀，设置为 `ops` 时走 `/api/ops` 前缀  
 - `FSOPENAPI_LANG`: 可选；请求头 `X-Lang` 的语言，合法值为 `zhCn`（默认）、`zhTc`、`en`
 - `FSOPENAPI_CLIENT_SSL_VERIFY`: 可选；SDK 客户端对 OpenAPI 服务端的 HTTPS 证书校验，默认 `true`
+
+**HMAC（EAM 机构全委）模式**下不需要 ECDH 公私钥，改为配置：
+
+- `FSOPENAPI_AUTH_MODE=hmac`: 启用 HMAC 签名鉴权（默认 `ecdh`）
+- `FSOPENAPI_SECRET`: 平台下发的 Secret（直接按 UTF-8 作为 HMAC key，无需 Base64 解码）
+- `FSOPENAPI_CHANNEL`: 平台下发的渠道标识，EAM 接入固定 `EAM`
+- `SDK_TYPE`/`api_prefix` 会自动切到 `/api/ops`；HMAC Key 只能访问 `/api/ops/v1`
+
+也可以直接在构造时传 `auth_mode="hmac", secret="...", channel="EAM"`，避免依赖环境变量。
 
 例如（Linux/macOS bash）：
 
@@ -125,7 +134,8 @@ migrate_session_snapshot("./session.json", password=password)
 | 场景 | 入口 | 说明 |
 |------|------|------|
 | 个人用户 | `client.trade` / `client.portfolio` / `client.account` | 个人路径；后续可独立演进 |
-| OPS 配对 | `client.opsTrade` / `client.opsPortfolio` / `client.opsAccount` | `apply_account_id` **必填**（账户列表除外）；须 `SDK_TYPE=ops` |
+| OPS 配对（ECDH） | `client.opsTrade` / `client.opsPortfolio` / `client.opsAccount` / `client.opsWealth` / `client.opsMarket` | `apply_account_id` **必填**（账户列表/汇率/产品库除外）；EAM 可不传 `sub_account_id` |
+| EAM 机构全委（HMAC） | 同上 | 无会话；仅 `/api/ops/v1`；需 `secret` + `channel` |
 
 ```python
 import os
@@ -169,7 +179,87 @@ detail = client.opsTrade.get_order_detail(
 print(detail)
 ```
 
-请勿再用个人 `client.trade.*` 拼 OPS 配对参数；OPS 场景统一走 `client.opsTrade` / `opsPortfolio` / `opsAccount`。
+请勿再用个人 `client.trade.*` 拼 OPS 配对参数；OPS 场景统一走 `client.opsTrade` / `opsPortfolio` / `opsAccount` / `opsWealth` / `opsMarket`。
+
+### EAM 机构全委（HMAC）
+
+EAM 使用平台下发的 `API Key + Secret + X-Channel` 直接签名，不建立会话、不加密请求体。SDK 会自动生成 `X-Timestamp`（毫秒）、`X-Nonce`、`X-Request-Id` 并按 6 行规范串计算 `X-Signature`。
+
+```python
+from fsopenapi import SDKClient
+
+client = SDKClient(
+    "https://openapi.fosunxcz.com",
+    "ak_xxx",
+    auth_mode="hmac",
+    secret="平台下发的 Secret",
+    channel="EAM",
+)
+
+# 客户与账户列表（全委视图）
+accounts = client.opsAccount.list_accounts(page_no=1, page_size=50)
+
+# 单专户实时资产（EAM 可不传主户）
+summary = client.opsPortfolio.get_assets_summary(
+    apply_account_id="9965544601",
+    currency="HKD",
+)
+
+# 批量延时持仓 / 余额（1~50 个专户）
+holdings = client.opsPortfolio.get_holdings_delayed(["9965544601", "9965544602"])
+balances = client.opsPortfolio.get_balance_delayed(["9965544601", "9965544602"])
+
+# 结单
+statements = client.opsPortfolio.list_statements(
+    apply_account_ids=["9965544601"], type=-1, page=1, size=20,
+)
+pdf = client.opsPortfolio.download_statement("9965544601", statements["data"]["list"][0]["fileId"])
+
+# 理财：申购（公募/私募/票据/RWA；债券暂未开放）
+agreement = client.opsWealth.product_agreement(
+    product_symbol="pf198", client_id=45152, apply_account_id="9965544601", product_type=2,
+)
+instruction = client.opsWealth.instruction_create(
+    client_id=45152, apply_account_id="9965544601", product_type=2,
+)
+order = client.opsWealth.private_fund_subscribe(
+    client_id=45152, symbol="pf198",
+    instruction_id=instruction["data"]["instructionId"],
+    apply_amount="100000",
+    confirmed_agreement=True,
+    agreement_ticket=agreement["data"]["ticket"],
+    apply_account_id="9965544601",
+    operator_id="trader-01", operator_name="张三", org_id="ORG-1",
+)
+
+# 买入费率 / 分红 / 管理费
+fee = client.opsWealth.user_fee_discount(
+    client_id=45152, apply_account_id="9965544601", product_symbol="pf198",
+)
+dividends = client.opsWealth.fund_dividend_list(
+    ["9965544601"], page=1, size=20,
+)
+client.opsWealth.mgmt_fee_rate_set("9965544601", "SET", [
+    {"productType": 1, "annualRate": "1.2000"},
+])
+
+# 产品库（公募/私募/票据）
+funds = client.opsMarket.fund_list(start=1, count=20)
+prifund = client.opsMarket.prifund_detail(symbol="pf198")
+notes = client.opsMarket.note_list(keyword="FCN", currency_list=["USD", "HKD"])
+```
+
+已覆盖的 ops 接口：
+
+| 分组 | 方法 |
+|------|------|
+| 账户 | `list_accounts` |
+| 资产 | `get_assets_summary`、`get_holdings`、`get_holdings_delayed`、`get_balance_delayed`、`get_interest_daily`、`get_exchange_rate`、`list_statements`、`download_statement` |
+| 股票交易 | `create_order`、`cancel_order`、`order_modify`、`list_orders`、`get_order_detail`、`get_bid_ask_info`、`get_cash_flows`、订阅四接口 |
+| 理财交易 | `product_agreement`、`instruction_create`、公募/私募/票据/RWA 申购、公募/RWA 赎回、`order_cancel`、`order_detail`、`order_list`、`user_fee_discount`、`fund_dividend_list`、`mgmt_fee_*` |
+| 产品库 | 公募 12 个（search/list/quote/brief/perfTrend/historyReturn/historyNav/holding/assetSize/tradingRule/compose/file）、私募 8 个、票据 3 个 |
+
+> 申购/赎回/撤单在 ops 通道要求 `operator_id`、`operator_name`（仅留痕）；公募/私募申购与公募赎回还需 `org_id`（必须与平台登记一致）。结单下载建议使用 HMAC Key；网关当前会把 PDF 包成 JSON 字符串，非 UTF-8 字节会丢失（返回 `lossy=True`），需要完整文件请走平台修复后的通道。
 
 ## 快速开始
 
@@ -307,10 +397,16 @@ client.trade.create_order(
 
 | 模块 | 说明 |
 |------|------|
-| `client.session` | 会话管理：创建/查询/删除会话、本地会话状态 |
+| `client.session` | 会话管理：创建/查询/删除会话、本地会话状态（仅 ECDH） |
 | `client.account` | 账户：交易账户列表 |
 | `client.portfolio` | 组合：资金汇总、持仓、每日利息 |
 | `client.trade` | 交易：下单、改单、撤单、订单列表、订单详情、资金流水、买卖信息、订阅管理 |
+| `client.wealth` | 理财：产品协议、指令、RWA 申购赎回、订单查询 |
+| `client.opsAccount` | 全委：客户与账户列表 |
+| `client.opsPortfolio` | 全委资产：资金汇总、持仓、延时批量持仓/余额、每日利息、汇率、结单 |
+| `client.opsTrade` | 全委股票交易：下单、改单、撤单、订单查询、买卖信息、资金流水、订阅 |
+| `client.opsWealth` | 全委理财：申购 1/2/4/17、赎回 1/17、撤单 1/2/4/17、订单列表/详情、买入费率、分红、管理费 |
+| `client.opsMarket` | 全委产品库：公募、私募、票据的列表/详情/行情/文件等 |
 | `client.market` | 行情：报价、K 线、分时、盘口、逐笔、经纪队列 |
 
 ## 使用示例
@@ -506,5 +602,5 @@ except APIError as e:
 
 1. **base_url**：填写网关完整 base_url（如 `https://host`），不要以 `/` 结尾。
 2. **API Key**：由开放平台下发，请勿泄露。
-3. **会话**：SDK 会自动完成 ECDH 建连与过期前续期，业务侧一般无需手动调用 `session.create_session()`。
-4. **行情接口**：走 `/market/`，仅签名不加密；交易/账户等接口请求体与响应支持 AES-GCM 加解密。
+3. **会话**：ECDH 模式下 SDK 会自动完成建连与过期前续期，业务侧一般无需手动调用 `session.create_session()`；HMAC 模式无会话，`dump_session`/`restore_session` 不可用。
+4. **行情接口**：走 `/market/`，仅签名不加密；交易/账户等接口请求体与响应支持 AES-GCM 加解密（HMAC 模式按约定不加密）。

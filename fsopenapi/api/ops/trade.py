@@ -33,18 +33,26 @@ def _require_apply_account_id(apply_account_id):
     return _normalize_required_string(apply_account_id, "apply_account_id")
 
 
+def _account_fields(payload, sub_account_id, apply_account_id):
+    """EAM 可不传主户（服务端按专户反查同客户主户），applyAccountId 必填。"""
+    if sub_account_id is not None and str(sub_account_id).strip():
+        payload["subAccountId"] = str(sub_account_id).strip()
+    payload["applyAccountId"] = _require_apply_account_id(apply_account_id)
+    return payload
+
+
 class OpsTradeAPI:
     def __init__(self, client):
         self.client = client
 
     def create_order(
         self,
-        sub_account_id,
-        apply_account_id,
-        stock_code,
-        direction,
-        order_type,
-        quantity,
+        sub_account_id=None,
+        apply_account_id=None,
+        stock_code=None,
+        direction=None,
+        order_type=None,
+        quantity=None,
         price=None,
         market_code="hk",
         currency="HKD",
@@ -66,18 +74,20 @@ class OpsTradeAPI:
         strike=None,
         right=None,
     ):
-        """下单"""
+        """下单。EAM 可不传 sub_account_id，只传 apply_account_id。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
+        for field_name, value in (("stock_code", stock_code), ("direction", direction),
+                                  ("order_type", order_type), ("quantity", quantity)):
+            if value is None or (isinstance(value, str) and not value.strip()):
+                raise ValueError(f"{field_name} is required")
+        payload = _account_fields({
             "stockCode": str(stock_code),
             "direction": int(direction),
             "orderType": int(order_type),
             "quantity": str(quantity),
             "marketCode": str(market_code),
             "currency": str(currency),
-        }
+        }, sub_account_id, apply_account_id)
         if price is not None:
             payload["price"] = str(price)
         if client_id is not None:
@@ -116,14 +126,15 @@ class OpsTradeAPI:
             payload["right"] = str(right)
         return self.client.post("/v1/trade/OrderCreate", data=payload)
 
-    def cancel_order(self, order_id, sub_account_id, apply_account_id, client_id=None, product_type=None):
-        """撤单"""
+    def cancel_order(self, order_id=None, sub_account_id=None, apply_account_id=None,
+                     client_id=None, product_type=None):
+        """撤单；EAM 可不传 sub_account_id。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
+        if order_id is None or not str(order_id).strip():
+            raise ValueError("order_id is required")
+        payload = _account_fields({
             "orderId": str(order_id),
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
-        }
+        }, sub_account_id, apply_account_id)
         if client_id is not None:
             payload["clientId"] = int(client_id)
         if product_type is not None:
@@ -132,10 +143,10 @@ class OpsTradeAPI:
 
     def order_modify(
         self,
-        sub_account_id,
-        apply_account_id,
-        order_id,
-        modify_type,
+        sub_account_id=None,
+        apply_account_id=None,
+        order_id=None,
+        modify_type=None,
         client_id=None,
         quantity=None,
         price=None,
@@ -150,14 +161,16 @@ class OpsTradeAPI:
         stop_loss_quantity=None,
         product_type=None,
     ):
-        """改单"""
+        """改单；EAM 可不传 sub_account_id。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
+        if order_id is None or not str(order_id).strip():
+            raise ValueError("order_id is required")
+        if modify_type is None:
+            raise ValueError("modify_type is required")
+        payload = _account_fields({
             "orderId": str(order_id),
             "modifyType": int(modify_type),
-        }
+        }, sub_account_id, apply_account_id)
         if client_id is not None:
             payload["clientId"] = int(client_id)
         if quantity is not None:
@@ -188,8 +201,8 @@ class OpsTradeAPI:
 
     def list_orders(
         self,
-        sub_account_id,
-        apply_account_id,
+        sub_account_id=None,
+        apply_account_id=None,
         start=0,
         count=20,
         stock_code=None,
@@ -202,15 +215,13 @@ class OpsTradeAPI:
         client_id=None,
         show_type=None,
     ):
-        """查询订单列表"""
+        """查询订单列表；EAM 可不传 sub_account_id。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
+        payload = _account_fields({
             "start": int(start),
             "count": int(count),
             "sort": str(sort),
-        }
+        }, sub_account_id, apply_account_id)
         if stock_code:
             payload["stockCode"] = str(stock_code)
         if status_arr is not None:
@@ -232,19 +243,19 @@ class OpsTradeAPI:
 
     def get_order_detail(
         self,
-        sub_account_id,
-        apply_account_id,
-        order_id,
+        sub_account_id=None,
+        apply_account_id=None,
+        order_id=None,
         client_id=None,
         product_type=None,
     ):
-        """查询订单详情"""
+        """查询订单详情；EAM 可不传 sub_account_id。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
+        if order_id is None or not str(order_id).strip():
+            raise ValueError("order_id is required")
+        payload = _account_fields({
             "orderId": str(order_id),
-        }
+        }, sub_account_id, apply_account_id)
         if client_id is not None:
             payload["clientId"] = int(client_id)
         if product_type is not None:
@@ -253,8 +264,8 @@ class OpsTradeAPI:
 
     def get_cash_flows(
         self,
-        sub_account_id,
-        apply_account_id,
+        sub_account_id=None,
+        apply_account_id=None,
         trade_date_from=None,
         trade_date_to=None,
         flow_type=None,
@@ -262,12 +273,9 @@ class OpsTradeAPI:
         date=None,
         sub_account_class=None,
     ):
-        """查询资金流水"""
+        """查询资金流水；EAM 可不传 sub_account_id（服务端按专户反查主户）。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
-        }
+        payload = _account_fields({}, sub_account_id, apply_account_id)
         if sub_account_class is not None:
             payload["subAccountClass"] = int(sub_account_class)
         if trade_date_from is not None:
@@ -285,9 +293,9 @@ class OpsTradeAPI:
 
     def get_bid_ask_info(
         self,
-        sub_account_id,
-        apply_account_id,
-        stock_code,
+        sub_account_id=None,
+        apply_account_id=None,
+        stock_code=None,
         order_type=3,
         market_code="hk",
         quantity=None,
@@ -300,16 +308,16 @@ class OpsTradeAPI:
         right=None,
         time_in_force=None,
     ):
-        """查询买卖信息"""
+        """查询买卖信息；EAM 可不传 sub_account_id。"""
         ensure_ops_api_prefix(self.client)
-        payload = {
-            "subAccountId": str(sub_account_id),
-            "applyAccountId": _require_apply_account_id(apply_account_id),
+        if stock_code is None or not str(stock_code).strip():
+            raise ValueError("stock_code is required")
+        payload = _account_fields({
             "stockCode": str(stock_code),
             "orderType": int(order_type),
             "marketCode": str(market_code),
             "direction": int(direction),
-        }
+        }, sub_account_id, apply_account_id)
         if quantity is not None:
             payload["quantity"] = str(quantity)
         if price is not None:
